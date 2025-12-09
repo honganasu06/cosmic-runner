@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: linear-gradient(180deg, #0f3460 0%, #1a1a2e 100%);
+            border: 3px solid #00d4ff;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+            background: linear-gradient(180deg, #0f3460 0%, #1a1a2e 100%);
+            width: 100%;
+            height: 100%;
+        }
+
+        .ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: #00d4ff;
+            font-size: 18px;
+            font-weight: bold;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        .score-display {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px 20px;
+            border-radius: 5px;
+            border: 2px solid #00d4ff;
+        }
+
+        .game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            color: #00d4ff;
+            text-align: center;
+        }
+
+        .game-over-screen.show {
+            display: flex;
+        }
+
+        .game-over-content h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px #00d4ff;
+        }
+
+        .game-over-content p {
+            font-size: 24px;
+            margin: 10px 0;
+        }
+
+        .game-over-content .final-score {
+            font-size: 32px;
+            color: #00ff00;
+            margin: 20px 0;
+        }
+
+        .restart-button {
+            margin-top: 30px;
+            padding: 15px 40px;
+            font-size: 20px;
+            background: #00d4ff;
+            color: #1a1a2e;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        .restart-button:hover {
+            background: #00ff88;
+            box-shadow: 0 0 15px rgba(0, 255, 136, 0.7);
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            color: #00d4ff;
+            font-size: 12px;
+            z-index: 100;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="ui-container">
+            <div class="score-display">Score: <span id="score">0</span></div>
+        </div>
+        <div class="game-over-screen" id="gameOverScreen">
+            <div class="game-over-content">
+                <h1>Game Over!</h1>
+                <p>Final Score:</p>
+                <div class="final-score" id="finalScore">0</div>
+                <button class="restart-button" onclick="location.reload()">Play Again</button>
+            </div>
+        </div>
+        <div class="instructions">
+            Use ARROW KEYS or A/D to move | SPACE to jump
+        </div>
+    </div>
+
+    <script>
+        // Game variables
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreDisplay = document.getElementById('finalScore');
+
+        // Player object
+        const player = {
+            x: 100,
+            y: 400,
+            width: 30,
+            height: 40,
+            velocityY: 0,
+            jumping: false,
+            speed: 5,
+            jumpPower: 12,
+            gravity: 0.6
+        };
+
+        // Game state
+        let score = 0;
+        let gameActive = true;
+        let difficulty = 1;
+        let gameSpeed = 5;
+
+        // Obstacles array
+        let obstacles = [];
+        let powerups = [];
+
+        // Input handling
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (e.key === ' ') {
+                e.preventDefault();
+                if (!player.jumping && player.y >= canvas.height - 60) {
+                    player.jumping = true;
+                    player.velocityY = -player.jumpPower;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Obstacle class
+        class Obstacle {
+            constructor() {
+                this.width = 30 + Math.random() * 20;
+                this.height = 40 + Math.random() * 30;
+                this.x = canvas.width;
+                this.y = canvas.height - this.height - 20;
+                this.speed = gameSpeed;
+            }
+
+            update() {
+                this.x -= this.speed;
+            }
+
+            draw() {
+                // Draw obstacle with glowing effect
+                ctx.fillStyle = '#ff0055';
+                ctx.shadowColor = '#ff0055';
+                ctx.shadowBlur = 10;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.shadowColor = 'transparent';
+                
+                // Add details
+                ctx.strokeStyle = '#ff00ff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+            }
+
+            isOffScreen() {
+                return this.x + this.width < 0;
+            }
+        }
+
+        // PowerUp class
+        class PowerUp {
+            constructor() {
+                this.width = 20;
+                this.height = 20;
+                this.x = canvas.width;
+                this.y = Math.random() * (canvas.height - 200) + 50;
+                this.speed = gameSpeed;
+                this.collected = false;
+            }
+
+            update() {
+                this.x -= this.speed;
+            }
+
+            draw() {
+                // Draw star powerup
+                ctx.save();
+                ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                ctx.fillStyle = '#FFD700';
+                ctx.shadowColor = '#FFD700';
+                ctx.shadowBlur = 10;
+                
+                drawStar(ctx, 0, 0, 5, this.width / 2, this.width / 4);
+                
+                ctx.shadowColor = 'transparent';
+                ctx.restore();
+            }
+
+            isOffScreen() {
+                return this.x + this.width < 0;
+            }
+        }
+
+        // Helper function to draw star
+        function drawStar(ctx, cx, cy, spikes, outerRadius, innerRadius) {
+            let rot = Math.PI / 2 * 3;
+            let step = Math.PI / spikes;
+
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - outerRadius);
+            for (let i = 0; i < spikes; i++) {
+                ctx.lineTo(cx + Math.cos(rot) * outerRadius, cy + Math.sin(rot) * outerRadius);
+                rot += step;
+                ctx.lineTo(cx + Math.cos(rot) * innerRadius, cy + Math.sin(rot) * innerRadius);
+                rot += step;
+            }
+            ctx.lineTo(cx, cy - outerRadius);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Draw player
+        function drawPlayer() {
+            ctx.fillStyle = '#00d4ff';
+            ctx.shadowColor = '#00d4ff';
+            ctx.shadowBlur = 10;
+            
+            // Draw player body
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            // Draw eyes
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(player.x + 8, player.y + 8, 5, 5);
+            ctx.fillRect(player.x + 17, player.y + 8, 5, 5);
+            
+            ctx.shadowColor = 'transparent';
+        }
+
+        // Draw stars background
+        function drawStarField() {
+            ctx.fillStyle = '#ffffff';
+            for (let i = 0; i < 100; i++) {
+                const x = (i * 73) % canvas.width;
+                const y = (i * 97) % canvas.height;
+                const size = (i % 3) * 0.5 + 0.5;
+                ctx.fillRect(x, y, size, size);
+            }
+        }
+
+        // Update player
+        function updatePlayer() {
+            // Horizontal movement
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                player.x -= player.speed;
+            }
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                player.x += player.speed;
+            }
+
+            // Gravity
+            if (player.y < canvas.height - 60) {
+                player.velocityY += player.gravity;
+                player.jumping = true;
+            } else {
+                player.velocityY = 0;
+                player.jumping = false;
+                player.y = canvas.height - 60;
+            }
+
+            // Apply velocity
+            player.y += player.velocityY;
+
+            // Boundary checking
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+            if (player.y > canvas.height) {
+                endGame();
+            }
+        }
+
+        // Check collision
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Update obstacles
+        function updateObstacles() {
+            if (Math.random() < 0.02 + (difficulty * 0.005)) {
+                obstacles.push(new Obstacle());
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].update();
+
+                if (checkCollision(player, obstacles[i])) {
+                    endGame();
+                }
+
+                if (obstacles[i].isOffScreen()) {
+                    obstacles.splice(i, 1);
+                    score += 10;
+                    if (score % 100 === 0) {
+                        difficulty += 0.5;
+                        gameSpeed += 1;
+                    }
+                }
+            }
+        }
+
+        // Update powerups
+        function updatePowerups() {
+            if (Math.random() < 0.005) {
+                powerups.push(new PowerUp());
+            }
+
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                powerups[i].update();
+
+                if (checkCollision(player, powerups[i])) {
+                    score += 50;
+                    powerups.splice(i, 1);
+                    continue;
+                }
+
+                if (powerups[i].isOffScreen()) {
+                    powerups.splice(i, 1);
+                }
+            }
+        }
+
+        // End game
+        function endGame() {
+            gameActive = false;
+            gameOverScreen.classList.add('show');
+            finalScoreDisplay.textContent = score;
+        }
+
+        // Update score display
+        function updateScore() {
+            scoreDisplay.textContent = score;
+        }
+
+        // Draw ground
+        function drawGround() {
+            ctx.strokeStyle = '#00d4ff';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([10, 10]);
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height - 20);
+            ctx.lineTo(canvas.width, canvas.height - 20);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        // Main game loop
+        function gameLoop() {
+            if (gameActive) {
+                // Clear canvas with gradient
+                const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                gradient.addColorStop(0, '#0f3460');
+                gradient.addColorStop(1, '#1a1a2e');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // Draw background
+                drawStarField();
+                drawGround();
+
+                // Update game
+                updatePlayer();
+                updateObstacles();
+                updatePowerups();
+                updateScore();
+
+                // Draw everything
+                obstacles.forEach(obs => obs.draw());
+                powerups.forEach(pow => pow.draw());
+                drawPlayer();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
